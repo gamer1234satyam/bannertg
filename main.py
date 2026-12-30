@@ -27,7 +27,7 @@ from telegram.ext import (
 # ============================================================
 # CONFIG
 # ============================================================
-BOT_TOKEN = os.getenv("BOT_TOKEN", "9230740823:AAECsMu5oerGCQr85P2Prv3iXK9v6ibpwKI")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "9016987535:AAHrxrUBzSuyKDKm9SGvC4DA9jUsJaRFqyg")
 OWNER_ID = 8723095427
 OWNER_USERNAME = "@cyberrax"
 GC_CHAT_ID = -1002250505934

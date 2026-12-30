@@ -1,4 +1,4 @@
-# main.py — TG BANNER + TG UNBANNER (single file, all-in-one)
+# main.py — TG BANNER + TG UNBANNER (Python 3.14 compatible)
 # pip install python-telegram-bot requests
 # Run: python main.py
 
@@ -12,8 +12,10 @@ import string
 import sqlite3
 import asyncio
 import smtplib
+import threading
 from datetime import datetime, timedelta
 from email.message import EmailMessage
+from http.server import HTTPServer, BaseHTTPRequestHandler
 
 import requests
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -43,7 +45,27 @@ PAYMENT_API = "https://autopay-anuragxanu-nothing.vercel.app/api/verify"
 DAILY_EXPORT_HOUR = 21
 
 # ============================================================
-# TEMPLATES (per-recipient-email templates)
+# DUMMY HTTP SERVER (Render Web Service ke liye — port binding)
+# ============================================================
+class _HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"ok")
+    def log_message(self, *args):
+        pass
+
+def _run_health_server():
+    port = int(os.getenv("PORT", 10000))
+    try:
+        HTTPServer(("0.0.0.0", port), _HealthHandler).serve_forever()
+    except Exception:
+        pass
+
+threading.Thread(target=_run_health_server, daemon=True).start()
+
+# ============================================================
+# TEMPLATES
 # ============================================================
 SERVICES = {
     "instaban": {
@@ -954,7 +976,7 @@ async def keep_alive_worker():
         await asyncio.sleep(6 * 60 * 60)
 
 # ============================================================
-# PENDING STATE
+# PENDING
 # ============================================================
 pending = {}
 
@@ -1058,8 +1080,7 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         c.execute(
             "INSERT INTO user_emails (uid,email,app_password,added_at) VALUES (?,?,?,?) "
             "ON CONFLICT(uid,email) DO UPDATE SET app_password=?",
-            (str(uid), email, pw, datetime.now().isoformat(), pw)
-        )
+            (str(uid), email, pw, datetime.now().isoformat(), pw))
         bonus = settings.get("gmail_add_credits", 5)
         c.execute("UPDATE users SET credits = credits + ?, gmail_credits_claimed = gmail_credits_claimed + ? WHERE uid=?",
                   (bonus, bonus, str(uid)))
@@ -1069,7 +1090,6 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                                   parse_mode="HTML", reply_markup=my_emails_menu())
         return
 
-    # ---- Buy ----
     if data == "menu_buy":
         subs = load_subs()
         if not subs:
@@ -1093,7 +1113,6 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await q.edit_message_text("📝 Send UTR:", reply_markup=cancel_menu())
         return
 
-    # ---- Service ----
     if data.startswith("svc_"):
         service = data[4:]
         await q.edit_message_text(
@@ -1169,7 +1188,6 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             await msg.edit_text(f"❌ {r.get('error','failed')}", reply_markup=main_menu(uid))
         return
 
-    # ---- Admin ----
     if data == "admin_panel":
         if not is_admin(uid):
             await q.edit_message_text("🚫 Admin only.", reply_markup=main_menu(uid))
@@ -1185,8 +1203,7 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         conn.close()
         text = "📧 <b>Global Emails</b>\n\n" + (
             "\n".join(f"{'✅' if r['enabled'] else '❌'} <code>{r['email']}</code>" for r in rows)
-            if rows else "none"
-        )
+            if rows else "none")
         await q.edit_message_text(text, parse_mode="HTML", reply_markup=admin_emails_menu())
         return
     if data == "adm_add_email":
@@ -1230,8 +1247,7 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         c.execute(
             "INSERT INTO global_emails (email,app_password,added_at,enabled) VALUES (?,?,?,1) "
             "ON CONFLICT(email) DO UPDATE SET app_password=?",
-            (email, pw, datetime.now().isoformat(), pw)
-        )
+            (email, pw, datetime.now().isoformat(), pw))
         conn.commit()
         conn.close()
         log_audit(uid, "add_email", email)
@@ -1242,8 +1258,7 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         subs = load_subs()
         text = "📦 <b>Plans</b>\n\n" + (
             "\n".join(f"• {s['name']} — ₹{s['price']}/{s['days']}d" for s in subs.values())
-            if subs else "none"
-        )
+            if subs else "none")
         await q.edit_message_text(text, parse_mode="HTML", reply_markup=admin_subs_menu())
         return
     if data == "adm_add_sub":
@@ -1378,8 +1393,7 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             return
         text = "🎟 <b>Codes</b>\n\n" + "\n".join(
             f"<code>{c}</code> — {i['credits']} × {i['uses']}/{i['max_uses']}"
-            for c, i in codes.items()
-        )
+            for c, i in codes.items())
         await q.edit_message_text(text[:4000], parse_mode="HTML", reply_markup=admin_redeem_menu())
         return
     if data == "adm_rem_code":
@@ -1990,21 +2004,34 @@ async def cmd_cancel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("❌ Cancelled.", reply_markup=main_menu(update.effective_user.id))
 
 # ============================================================
-# MAIN
+# MAIN — Python 3.14 compatible event loop setup
 # ============================================================
 async def post_init(app):
     asyncio.create_task(daily_export_worker(app))
     asyncio.create_task(keep_alive_worker())
 
+def _ensure_event_loop():
+    """Python 3.14 fix: run_polling() ko active event loop chahiye."""
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_closed():
+            raise RuntimeError
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    return loop
+
 def main():
+    _ensure_event_loop()
+
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.PHOTO, on_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
     app.add_handler(CommandHandler("cancel", cmd_cancel))
-    print(f"💀 {BOT_NAME} — single file running")
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+    print(f"💀 {BOT_NAME} — running (Py {os.sys.version.split()[0]})")
+    app.run_polling(allowed_updates=Update.ALL_TYPES, close_loop=False)
 
 if __name__ == "__main__":
     main()

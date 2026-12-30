@@ -1,4 +1,4 @@
-# main.py — TG BANNER + TG UNBANNER (Python 3.14 compatible)
+# main.py — TG BANNER + TG UNBANNER (final: /admin command + inline buttons)
 # pip install python-telegram-bot requests
 # Run: python main.py
 
@@ -27,7 +27,7 @@ from telegram.ext import (
 # ============================================================
 # CONFIG
 # ============================================================
-BOT_TOKEN = os.getenv("BOT_TOKEN", "9016987535:AAHrxrUBzSuyKDKm9SGvC4DA9jUsJaRFqyg")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "9230740823:AAECsMu5oerGCQr85P2Prv3iXK9v6ibpwKI")
 OWNER_ID = 8723095427
 OWNER_USERNAME = "@cyberrax"
 GC_CHAT_ID = -1002250505934
@@ -388,9 +388,6 @@ def get_all_emails(service):
 
 def get_template(service, email):
     return SERVICES[service]["emails"].get(email)
-
-def get_all_services():
-    return list(SERVICES.keys())
 
 # ============================================================
 # DATABASE
@@ -1001,6 +998,18 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     )
     await update.message.reply_text(caption, parse_mode="HTML", reply_markup=main_menu(uid))
 
+# ---- /admin command ----
+async def cmd_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    if not is_admin(uid):
+        await update.message.reply_text("🚫 Admin only.")
+        return
+    await update.message.reply_text(
+        "🛠️ <b>Admin Panel</b>",
+        parse_mode="HTML",
+        reply_markup=admin_panel()
+    )
+
 async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     await q.answer()
@@ -1188,6 +1197,7 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             await msg.edit_text(f"❌ {r.get('error','failed')}", reply_markup=main_menu(uid))
         return
 
+    # ---- ADMIN (via /admin command button) ----
     if data == "admin_panel":
         if not is_admin(uid):
             await q.edit_message_text("🚫 Admin only.", reply_markup=main_menu(uid))
@@ -2011,7 +2021,6 @@ async def post_init(app):
     asyncio.create_task(keep_alive_worker())
 
 def _ensure_event_loop():
-    """Python 3.14 fix: run_polling() ko active event loop chahiye."""
     try:
         loop = asyncio.get_event_loop()
         if loop.is_closed():
@@ -2023,9 +2032,9 @@ def _ensure_event_loop():
 
 def main():
     _ensure_event_loop()
-
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", cmd_start))
+    app.add_handler(CommandHandler("admin", cmd_admin))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.PHOTO, on_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
